@@ -10,12 +10,14 @@ reads the workflow graph, learns it with a Markov chain, and prefetches from CPU
 
 
 [**▶ Live interactive demo**](https://sahil261005.github.io/AgentKV/) &nbsp;·&nbsp;
+[**Illustrated guide (PDF)**](EXPLANATION.pdf) &nbsp;·&nbsp;
+[**Real traces**](#replay-real-agent-traffic) &nbsp;·&nbsp;
 [**📊 Results**](#-results) &nbsp;·&nbsp;
 [**⚙️ How it works**](#%EF%B8%8F-how-it-works) &nbsp;·&nbsp;
 [**🚀 Run it**](#-run-it-yourself)
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-1d1a14?style=for-the-badge&logo=python&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-80%20passing-2d6a4f?style=for-the-badge)
+![Tests](https://img.shields.io/badge/tests-83%20passing-2d6a4f?style=for-the-badge)
 ![Dependencies](https://img.shields.io/badge/deps-NumPy%20%C2%B7%20FastAPI-8a6d3b?style=for-the-badge)
 ![PyTorch](https://img.shields.io/badge/PyTorch-not%20needed-a3472d?style=for-the-badge)
 ![Benchmark](https://img.shields.io/badge/full%20benchmark-~28%20s-c58a17?style=for-the-badge)
@@ -409,7 +411,7 @@ Without Grouped Query Attention, Llama-2-7B can't fit even one agent prompt in 6
 
 ## ✅ How correctness is checked
 
-- 🧪 **80 pytest tests**, run in under a second.
+- 🧪 **83 pytest tests**, including partial eviction and offline trace replay.
 - 🔍 **Differential tests:** 300 random prompts with heavy prefix sharing go through the radix tree **and** a
   brute-force reference (a plain set of every cached prefix). The hit counts must match exactly, with no
   eviction, with LRU eviction and with AgentKV eviction.
@@ -422,12 +424,59 @@ Without Grouped Query Attention, Llama-2-7B can't fit even one agent prompt in 6
 
 ---
 
+## Replay real agent traffic
+
+Run `python -m benchmarks.real_trace` from the repository root after installing
+the requirements. Python 3.14 includes Zstandard. On earlier versions, install
+it with `python -m pip install zstandard`. The script streams seven public files
+without API keys and prints the results. The test suite runs offline.
+
+The first week of the [FreeInference Agentic Trace](https://huggingface.co/datasets/harvardMadsys/freeinference_agentic_trace)
+by Harvard MadSys ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)),
+May 17–23, 2026, contained 9 workflows with subagent requests. We included all
+1,108 requests in those workflows.
+
+**Recorded usage.** Providers reported both counts for 1,066 requests.
+They served 74,641,647 of 77,319,260 prompt tokens from cache (96.54%).
+The other 42 requests are excluded only from this calculation.
+
+**Offline replay.** Both policies saw the same 5,065,094 anonymized 16-token
+blocks. Hit rates are weighted by block count across all nine workflows.
+
+Partial eviction splits the selected leaf and frees only the missing blocks,
+keeping the prefix available. Both policies get the same option. Run
+`python -m benchmarks.real_trace --holdout` for May 24 (3 additional workflows,
+451 requests, 2,256,694 blocks).
+
+| Sample | Blocks | LRU | Markov | LRU + partial | Markov + partial |
+|---|---:|---:|---:|---:|---:|
+| May 17–23 | 4,096 | 66.39% | 66.39% | 66.58% | 66.58% |
+| May 17–23 | 8,192 | 94.02% | 94.02% | 94.04% | 94.04% |
+| May 17–23 | 16,384 | 96.98% | 96.98% | 96.98% | 96.98% |
+| May 24 | 4,096 | 71.89% | 71.89% | 71.98% | 71.98% |
+| May 24 | 8,192 | 93.61% | 93.60% | 93.75% | 93.74% |
+| May 24 | 16,384 | 96.55% | 96.52% | 96.55% | 96.54% |
+
+Each workflow starts with an empty cache. We flatten nested sessions by request
+start time, replay serially, and use each session ID as an agent. Block IDs are
+scoped by model and provider. Markov learns online. Neither policy gets a fixed
+prompt boundary. The trace uses a different tokenizer from the providers and
+drops partial blocks, so the recorded percentage is not a replay baseline.
+The first nine workflows had only 36 session switches across 1,099 adjacent
+request pairs. Markov had little opportunity to predict a returning agent.
+Partial eviction helped both policies at smaller capacities. On May 24 at
+8,192 blocks it reduced LRU misses from 144,180 to 141,050 (2.17%).
+Markov with partial eviction recorded 141,279 misses, 2,901 fewer than
+whole-leaf LRU and 229 more than LRU with partial eviction. Both samples
+together cover 1,559 requests and 7,321,788 block accesses.
+These are offline cache counts. We did not measure inference latency.
+
 ## 🚀 Run it yourself
 
 ```bash
 pip install -r requirements.txt
 
-python -m pytest -q                       # 80 tests, < 1 s
+python -m pytest -q                       # 83 tests
 python -m benchmarks.run_eval             # all 7 experiments, ~28 s  -> results/
 python -m benchmarks.run_eval --quick     # 3 seeds instead of 10
 python -m benchmarks.export_visualizer    # refresh docs/data.js + README charts from the engine
@@ -483,10 +532,10 @@ You can also just open `docs/index.html` in a browser.
 - **A simulation, not a hardware measurement.** Hits, misses, evictions, copies and recomputed tokens are exact
   counts. TFLOPs use the standard estimate (2 × parameters × tokens). The Experiment 7 stall is a modeled
   estimate that assumes prefetch copies fully overlap with compute.
-- **Synthetic traces.** Token IDs are random, but the prompt structure matches what agent frameworks send.
-  Real logs can be replayed with the JSONL loader.
+- **Synthetic and recorded traces.** The seven controlled experiments use generated prompts.
+  The separate FreeInference replay covers 12 workflows, with overlapping calls serialized.
 - **Simplified requests.** Requests run in steps, with no decode phase, queueing or preemption.
-- **Whole-node eviction**, like SGLang.
+- The main synthetic benchmarks use whole-node eviction. The real trace replay also tests partial eviction.
 - **A modest Markov gain:** it mainly helps prefetching on branching workflows.
 
 ---
@@ -565,7 +614,7 @@ benchmarks/
 └── export_visualizer.py real engine replays -> docs/data.js + README charts
 api/                     FastAPI app (Pydantic v2) + Prometheus /metrics
 docs/                    interactive visualizer (GitHub Pages) + chart assets
-tests/                   80 tests
+tests/                   83 tests
 results/                 RESULTS.md · results.json · sweep.csv
 ```
 

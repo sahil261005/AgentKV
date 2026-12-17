@@ -917,7 +917,7 @@
         h("span", { class: "tag " + tag }, tag === "surprise" ? "surprise" : tag === "tie" ? "tie" : "small effect"),
         h("h4", {}, title), h("p", {}, text), h("span", { class: "num" }, num)));
     }
-    const facts = [["80", "pytest tests, including differential tests against a brute-force cache"],
+    const facts = [["83", "pytest tests, including differential tests against a brute-force cache"],
       ["1,700", "simulated runs in ~28 s on a laptop"], ["0", "ML dependencies: pure Python + NumPy"],
       ["7", "experiments, every number an exact count"]];
     const fbox = $("#facts");
