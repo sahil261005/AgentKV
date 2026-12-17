@@ -1,27 +1,7 @@
-"""
-Eviction policies: which cached leaf to throw away when memory is full.
+"""Evict the unlocked leaf with the highest score. Ties go to the oldest leaf.
 
-Every policy has one method that matters: score(node).
-The cache engine evicts the leaf with the HIGHEST score:
-
-    victim = max(leaves, key=policy.score)
-
-    LRU      score = -last_access                     -> oldest leaf first
-    AgentKV  score = (steps until owner runs, -last_access)
-                                                      -> agent that runs furthest away first
-    AgentKV-Markov  score = (EXPECTED steps until owner runs, -last_access)
-                                                      -> same idea, but uses branch probabilities
-    Belady   score = (steps until this node is next used, -last_access)
-                                                      -> cheats by looking at the future trace
-
-Python compares tuples element by element, so the second value only breaks ties.
-
-The engine calls two hooks on every policy:
-    observe_step(agents)                     once per workflow step (the learning policy uses it)
-    start_step(position, current_agents)     before each request
-
-can_predict = True means the policy knows which agents run next, so the tiered
-engine can use it to prefetch.
+observe_step runs once for the whole group of parallel agents.
+start_step runs for each request, so Belady can track its position in the trace.
 """
 
 import math
@@ -77,14 +57,10 @@ class TailFirstLRUPolicy:
 
 class AgentKVPolicy:
     """
-    Our policy (from the KVFlow paper): use the workflow graph.
+    Use BFS distances from the workflow graph, following KVFlow.
 
-    For every agent we know how many hops away it is from the agent(s) running now.
-    A node can be shared by several agents (e.g. the system prompt), so we take the
-    smallest distance: if ANY agent that uses it runs soon, keep it.
-
-    Nodes that belong to no agent are one-time request tails. Their distance is
-    infinity, so they are always evicted before any agent's fixed prompt.
+    Keep a shared prefix if any of its owners runs soon. One-off tails have
+    no owner, so their distance defaults to infinity and they go first.
     """
 
     name = "AgentKV"
@@ -118,22 +94,10 @@ class AgentKVPolicy:
 
 class MarkovAgentKVPolicy(AgentKVPolicy):
     """
-    AgentKV with expected steps instead of BFS hops, learned from the requests.
+    Learn transition probabilities online and rank prefixes by expected wait.
 
-    1. Probabilities. BFS treats a 30% branch and a 70% branch the same ("1 hop").
-       Here the workflow is a Markov chain and the distance is the EXPECTED number of
-       steps until each agent runs (see expected_steps in agent_dag.py).
-
-    2. Learned, not registered. It counts which step follows which while running,
-       so nobody has to hand it a graph. With no data yet every distance is infinity
-       and it behaves exactly like LRU. A registered graph can be given as a
-       starting point; learning continues on top of it.
-
-    3. States are STEPS, not single agents. A step is the group of agents that run
-       together, e.g. ("Worker1", "Worker2", "Worker3") in a fan-out. A chain over
-       single agents would assume one agent per step and think each parallel worker
-       is 3x further away than it really is. An agent's distance is the expected
-       steps until any step that contains it.
+    Workers that run together share a state. Counting them separately would
+    make three parallel workers look like three consecutive steps.
     """
 
     name = "AgentKV-Markov"

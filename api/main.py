@@ -31,8 +31,7 @@ from core.eviction_policy import MarkovAgentKVPolicy
 app = FastAPI(title="AgentKV", version="1.0.0",
               description="DAG-aware KV-cache simulator for multi-agent LLM workflows")
 
-# One engine for the whole server. FastAPI runs normal (non-async) endpoints in a
-# thread pool, so two requests could touch the engine at once. The lock prevents that.
+# FastAPI can run requests on different threads against the same engine.
 engine_lock = threading.Lock()
 state = {"engine": None, "dag": None, "static_tokens": None}
 

@@ -33,8 +33,7 @@ class BlockPool:
         # which makes tests and debugging easier to follow.
         self.free_blocks = list(range(num_blocks - 1, -1, -1))
 
-        # is_used[i] is True while block i belongs to someone.
-        # We use it to catch bugs like freeing the same block twice.
+        # Catch double frees before the same block lands in the free list twice.
         self.is_used = np.zeros(num_blocks, dtype=bool)
 
         # Optional real memory.

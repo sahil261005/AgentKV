@@ -35,6 +35,20 @@ def run_first_4_steps(policy_name):
     return engine
 
 
+def test_partial_eviction_keeps_locked_prefix_and_trims_only_shortage():
+    from core.cache_engine import CacheEngine, make_policy
+
+    engine = CacheEngine(5, make_policy("LRU"), partial_eviction=True)
+    pinned, _ = engine.begin_request("A", [1] * 16)
+    engine.run_request("B", [2] * 64)
+    engine.run_request("C", [3] * 32)
+    assert engine.pool.num_free() == 0
+    assert engine.tree.match_prefix([2] * 64)[2] == 32
+    assert engine.tree.match_prefix([1] * 16)[2] == 16
+    engine.end_request(pinned)
+    engine.check_invariants()
+
+
 def test_lru_evicts_planner_at_step_4():
     engine = run_first_4_steps("LRU")
     # Planner has the oldest timestamp, so LRU throws it out right before it is needed again

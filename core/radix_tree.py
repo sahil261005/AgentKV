@@ -228,6 +228,11 @@ class RadixTree:
         """
         return [n for n in self.all_nodes() if not n.children and n.ref_count == 0]
 
+    def trim_leaf(self, node, shortage):
+        """Leave the reusable prefix in the tree and make node the eviction suffix."""
+        if 0 < shortage < len(node.blocks):
+            self._split(node, len(node.blocks) - shortage)
+
     def remove_leaf(self, node):
         """Remove an evictable leaf from the tree and return its block IDs to free."""
         if node.children:

@@ -1,19 +1,4 @@
-"""
-CacheEngine: puts the pieces together.
-
-    BlockPool       - physical memory (block IDs)
-    RadixTree       - which token prefixes are cached and in which blocks
-    eviction policy - which leaf to throw away when memory is full
-
-For every incoming request:
-    1. find the longest cached prefix (those blocks are cache HITS)
-    2. lock that path so we can't evict what we are about to use
-    3. evict leaves (the policy picks which) until the new blocks fit
-    4. allocate blocks for the uncached part and insert it into the tree
-    5. when the request finishes, unlock it (it stays cached for later)
-
-Everything is counted, so we can compare policies with exact numbers.
-"""
+"""Simulate prefix reuse and eviction for a fixed pool of KV blocks."""
 
 from core.block_pool import BlockPool
 from core.config import BLOCK_SIZE, tokens_to_gib, tokens_to_tflops
@@ -24,7 +9,8 @@ from core.radix_tree import RadixTree, block_hashes
 
 
 class CacheEngine:
-    def __init__(self, num_blocks, policy, simulate_memory=False):
+    def __init__(self, num_blocks, policy, simulate_memory=False, *, partial_eviction=False):
+        self.partial_eviction = partial_eviction
         self.pool = BlockPool(num_blocks, simulate_memory)
         self.tree = RadixTree()
         self.policy = policy
@@ -37,7 +23,6 @@ class CacheEngine:
         # in here, we are recomputing work we already did once (it got evicted).
         self.seen_hashes = set()
 
-        # counters
         self.requests = 0
         self.prompt_tokens = 0
         self.total_blocks = 0
@@ -68,23 +53,18 @@ class CacheEngine:
         self.policy.start_step(self.position, running_agents)
         self.position += 1
 
-        # 1. longest cached prefix
         _, node, matched_tokens = self.tree.match_prefix(tokens)
         usable = len(tokens) // BLOCK_SIZE * BLOCK_SIZE      # only full blocks get cached
-        hit = matched_tokens // BLOCK_SIZE
         need = (usable - matched_tokens) // BLOCK_SIZE
 
-        # 2. lock the matched path while we make room
+        # Protect the prefix from eviction while the request is using it.
         self.tree.lock(node)
 
-        # 3. evict until the new blocks fit (or nothing else can be evicted)
         evicted_now = self._make_room(need)
 
-        # 4. cache as much of the new part as fits
         n_alloc = min(need, self.pool.num_free())
         leaf = self._insert_new_part(node, agent, tokens, matched_tokens, n_alloc, usable, static_tokens)
 
-        # 5. move the lock down to the new leaf, update counters
         result = self._finish_begin(node, leaf, agent, tokens, usable, matched_tokens,
                                     need, n_alloc, static_tokens, evicted_now)
         return leaf, result
@@ -94,9 +74,7 @@ class CacheEngine:
         new_blocks = self.pool.allocate(n_alloc)
         end = matched_tokens + n_alloc * BLOCK_SIZE
 
-        # Insert in two pieces so no node mixes the agent's fixed prompt with the tail:
-        #   piece 1: the uncached part of the fixed prompt
-        #   piece 2: the one-time tail
+        # Split here so we can evict the tail without losing the fixed prompt.
         if static_tokens is None:
             static_end = usable
         else:
@@ -119,7 +97,7 @@ class CacheEngine:
         self.tree.unlock(node)
         self.tree.touch(leaf, self.clock, agent, static_tokens)
 
-        # how much of the missed work was work we had already done before?
+        # A first-time miss costs compute but counts as zero recomputation.
         hit = reused_tokens // BLOCK_SIZE
         hashes = block_hashes(tokens[:usable])
         recomputed_blocks = 0
@@ -128,7 +106,6 @@ class CacheEngine:
                 recomputed_blocks += 1
         self.seen_hashes.update(hashes[hit:hit + n_alloc])
 
-        # counters
         computed = len(tokens) - reused_tokens
         self.requests += 1
         self.prompt_tokens += len(tokens)
@@ -183,6 +160,8 @@ class CacheEngine:
             if not leaves:
                 break       # everything left is in use, we can't free more
             victim = choose_victim(self.policy, leaves)
+            if self.partial_eviction:
+                self.tree.trim_leaf(victim, need - self.pool.num_free())
             blocks = self.tree.remove_leaf(victim)
             self.pool.free(blocks)
             self.evictions += 1

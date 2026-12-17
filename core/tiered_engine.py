@@ -1,26 +1,8 @@
-"""
-TieredCacheEngine: GPU memory + CPU memory, with workflow-aware prefetching.
+"""Simulate CPU offload and prefetch for a GPU prefix cache.
 
-In the basic engine an evicted block is gone. If it is needed again it must be
-recomputed with a full prefill, which is expensive.
-
-Real servers have far more CPU RAM than GPU memory, so here eviction MOVES a node
-to CPU RAM instead of deleting it ("offloading"). If a request needs it later,
-the node is copied back over PCIe, which is about 20x cheaper than recomputing it.
-But that copy happens while the request waits.
-
-Prefetching removes the wait. After each step, a policy that knows the workflow
-(AgentKV) asks: "which agent runs next, and is its prefix sitting on the CPU?" If
-so, it copies that prefix to the GPU before the agent arrives, making room by
-offloading agents that run later. The KVFlow paper uses the same idea, with the
-copy overlapping the current step's compute. Plain LRU can't prefetch because it
-doesn't know what comes next.
-
-Rules that keep the tree consistent:
-  - GPU nodes always form the top of the tree: a node on the GPU always has its
-    parent on the GPU too (a child's KV cache is useless without its parent's).
-  - So GPU eviction picks "GPU leaves": GPU nodes with no children on the GPU.
-  - If CPU RAM is full too, the oldest CPU leaves are deleted for real.
+A GPU block needs its entire prefix on the GPU. Only nodes with no GPU
+children can move to the CPU. When the CPU pool fills, we drop its oldest
+leaves. The cost model assumes prefetch overlaps the current step's compute.
 """
 
 import math
