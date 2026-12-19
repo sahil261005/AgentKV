@@ -4,7 +4,7 @@
 
 ### When AI agents take turns, the cache forgets the wrong thing.
 
-**A simulator of the KV-cache memory layer of an LLM server running multi-agent workflows.**<br>
+**A simulator for the KV cache in an LLM server running multi-agent workflows.**<br>
 It shows why the standard cache policy (LRU) thrashes in agent loops, then builds and measures a fix that
 reads the workflow graph, learns it with a Markov chain, and prefetches from CPU memory.
 
