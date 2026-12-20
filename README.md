@@ -2,7 +2,7 @@
 
 A simulator for the KV cache in an LLM server running multi-agent workflows. It asks a simple question. When several agents share a model and GPU memory fills up, which agent's prompt should the server keep?
 
-[Try the four-agent simulator](https://sahil261005.github.io/AgentKV/#sim) · [Read the illustrated guide](EXPLANATION.pdf)
+[Try the four-agent simulator](https://sahil261005.github.io/AgentKV/#sim) 
 
 ## The paper behind AgentKV
 
