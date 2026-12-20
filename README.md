@@ -8,7 +8,7 @@ A simulator for the KV cache in an LLM server running multi-agent workflows. It 
 
 The starting point is **[KVFlow: Efficient Prefix Caching for Accelerating LLM-Based Multi-Agent Workflows](https://arxiv.org/abs/2507.07400)** by Pan et al. (2025). Each agent tends to reuse the same instructions. KVFlow uses the workflow's execution graph to estimate when those instructions will be needed again. That estimate guides both eviction and prefetching from CPU memory.
 
-AgentKV implements a simplified version of that idea in Python. It uses breadth-first search (BFS) for distance in the workflow graph, then compares it with a Markov chain that learns from the request sequence. Two other papers informed the storage layer:
+AgentKV implements a simplified version of that idea in Python. It compares breadth-first search (BFS) distances in the workflow graph with estimates from a Markov chain trained on the request sequence. Two other papers informed the storage layer:
 
 | Paper | Idea used here |
 |---|---|
