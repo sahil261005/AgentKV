@@ -40,7 +40,7 @@ The [benchmark](benchmarks/run_eval.py) generates prompts with shared system ins
 | Branching loop, 600 MiB with a 2 GiB CPU tier | GPU block hit rate | BFS prefetch: 74.6% | Markov prefetch: **82.0%** |
 | Same two-tier experiment | Modeled stall per request | BFS prefetch: 1.635 ms | Markov prefetch: **0.882 ms** |
 
-The **4.95×** figure is 64.93 ÷ 13.12. BFS matched the hit rate of Bélády's future-aware reference policy on that loop. The **46%** stall reduction comes from fewer blocks copied on demand (19.49 to 10.51 per request). The timing model assumes 25 GB/s transfers and full overlap for prefetched copies. Hardware latency remains unmeasured. [Full benchmark tables](results/RESULTS.md) · [Raw capacity sweep](results/sweep.csv)
+The **4.95×** figure is the ratio of BFS to LRU block hit rates (64.93 ÷ 13.12). BFS matched the hit rate of Bélády's future-aware reference policy on that loop. The **46%** stall reduction comes from fewer blocks copied on demand (19.49 to 10.51 per request). The timing model assumes 25 GB/s transfers and full overlap for prefetched copies. Hardware latency remains unmeasured. [Full benchmark tables](results/RESULTS.md) · [Raw capacity sweep](results/sweep.csv)
 
 ### Replay real agent traffic
 
